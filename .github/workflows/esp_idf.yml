@@ -25,6 +25,19 @@ jobs:
       with:
         target: "${{ matrix.target }}"
         command: "idf.py set-target ${{matrix.target}} build"
+  build_idf_v5_5_7_esp32c5:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v6
+      with:
+        ref: ${{ github.ref }}
+        submodules: 'recursive'
+    - name: ESP32-C5 ESP-IDF v5.5.7 target build
+      uses: ./.github/actions/esp-idf-5_5_7-with-node
+      with:
+        target: "esp32c5"
+        command: "idf.py set-target esp32c5 build"
   build_idf_v5_4_4_nightly_release:
     runs-on: ubuntu-latest
     steps:

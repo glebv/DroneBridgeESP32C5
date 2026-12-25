@@ -60,6 +60,21 @@ Check [drone-bridge.com](https://drone-bridge.com) to get the latest release!
 -   WiFi6 (OFDMA) & 5GHz support on supported ESP32 chips
 -   ESP32-C3, ESP32-C5 & ESP32-C6
 
+## ESP32-C5
+
+This fork adds support for the ESP32-C5. Tested on a board with an ESP32-C5HR8 (rev. 1.0) and 8MB flash.
+
+-   Needs **esp-idf v5.5.7**. All other chips are still built with v5.4.4.
+-   Wi-Fi is locked to the **2.4GHz** band, so that the telemetry stays away from 5.8GHz video transmitters.
+-   The boot button (reset, ESP-NOW binding) is GPIO28.
+-   Do not use GPIO 2, 7, 25, 27, 28 (strapping) and 16-22 (flash) for the UART.
+-   Seeed XIAO ESP32-C5: UART TX pin 24 (D5) and UART RX pin 23 (D4). Connect the external antenna before power-up.
+
+```shell
+idf.py -DSDKCONFIG=build/sdkconfig -DIDF_TARGET=esp32c5 build
+idf.py -DSDKCONFIG=build/sdkconfig -DIDF_TARGET=esp32c5 -p PORT flash
+```
+
 ## Hardware
 
 **Officially supported and tested boards:**  

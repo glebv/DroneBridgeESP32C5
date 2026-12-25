@@ -1,0 +1,4 @@
+# Applied on top of sdkconfig.defaults for the ESP32-C5
+#
+# -O2 does not fit into the 1536K app partition
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

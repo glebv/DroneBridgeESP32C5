@@ -1,5 +1,6 @@
 # Toolchain
 This project uses the esp-idf framework v5.4.4 - it compiles for the ESP32 (Classic), ESP32-S2, ESP32-S3, ESP32-C3 & ESP32-C6
+The ESP32-C5 is built with esp-idf v5.5.7 since esp-idf v5.4 has no full support for that chip.
 
 # Development Rules
 For every function there must also be a doc string explaining it.
@@ -9,8 +10,7 @@ The web-interface (frontend) is compiled to a single file with everything includ
 
 # Limits
 Do not implement OTA Updates.
-Do not add support for the ESP32-C5.
-Do not add support for esp-idf 5.5 or higher.
+Do not add support for esp-idf 6 or higher.
 Do not add features specifically required for drone light shows.
 
 # Build & Execution Environment Setup

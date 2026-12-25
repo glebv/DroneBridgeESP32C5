@@ -64,6 +64,8 @@
 #define DB_RESET_PIN GPIO_NUM_9
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define DB_RESET_PIN GPIO_NUM_9
+#elif CONFIG_IDF_TARGET_ESP32C5
+#define DB_RESET_PIN GPIO_NUM_28
 #elif CONFIG_IDF_TARGET_ESP32S2
 #define DB_RESET_PIN GPIO_NUM_0
 #elif CONFIG_IDF_TARGET_ESP32S3
@@ -89,6 +91,38 @@ static EventGroupHandle_t s_wifi_event_group;
 #define WIFI_FAIL_BIT      BIT1
 
 static esp_netif_t *esp_default_netif;
+
+/**
+ * Sets the 2.4GHz Wi-Fi protocols of an interface on single band and dual band (ESP32-C5) chips.
+ * Dual band chips start in WIFI_BAND_MODE_AUTO where esp_wifi_set_protocol() returns ESP_ERR_NOT_SUPPORTED.
+ * DroneBridge uses the 2.4GHz band only. The 5GHz value is only there because the API asks for one.
+ *
+ * @param ifx Wi-Fi interface
+ * @param protocols_2g WIFI_PROTOCOL_* bitmap for the 2.4GHz band
+ * @return result of the esp-idf call
+ */
+static esp_err_t db_wifi_set_protocols(wifi_interface_t ifx, uint8_t protocols_2g) {
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+    wifi_protocols_t protocols = {.ghz_2g = protocols_2g, .ghz_5g = WIFI_PROTOCOL_11A};
+    return esp_wifi_set_protocols(ifx, &protocols);
+#else
+    return esp_wifi_set_protocol(ifx, protocols_2g);
+#endif
+}
+
+/**
+ * Locks dual band chips (ESP32-C5) to the 2.4GHz band. A 5GHz link would interfere with 5.8GHz video transmitters.
+ * Must be called after esp_wifi_start(). Does nothing on single band chips.
+ *
+ * @return result of the esp-idf call
+ */
+static esp_err_t db_wifi_lock_2g_band() {
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+    return esp_wifi_set_band_mode(WIFI_BAND_MODE_2G_ONLY);
+#else
+    return ESP_OK;
+#endif
+}
 
 static esp_err_t db_set_dns_server(esp_netif_t *netif, uint32_t addr, esp_netif_dns_type_t type) {
     if (addr && (addr != IPADDR_NONE)) {
@@ -175,6 +209,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     // Wifi client mode events
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         ESP_LOGI(TAG, "WIFI_EVENT_STA_START - Wifi Started");
+        ESP_ERROR_CHECK_WITHOUT_ABORT(db_wifi_lock_2g_band());
         if (!DB_RADIO_IS_OFF) {  // maybe the other task did set it in the meantime
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_connect());
         } else {
@@ -322,15 +357,16 @@ void db_init_wifi_apmode(int wifi_mode) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     if (wifi_mode == DB_WIFI_MODE_AP_LR) {
         ESP_LOGI(TAG, "Enabling LR Mode on access point. This device will be invisible to non-ESP32 devices!");
-        ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));
+        ESP_ERROR_CHECK(db_wifi_set_protocols(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));
     } else {
-        ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B));
+        ESP_ERROR_CHECK(db_wifi_set_protocols(WIFI_IF_AP, WIFI_PROTOCOL_11B));
     }
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
     wifi_country_t wifi_country = {.cc = "US", .schan = 1, .nchan = 13, .policy = WIFI_COUNTRY_POLICY_MANUAL};
     ESP_ERROR_CHECK(esp_wifi_set_country(&wifi_country));
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(db_wifi_lock_2g_band());
     DB_RADIO_IS_OFF = false; // just to be sure, but should not be necessary
 
     /* Assign IP to ap/gateway */
@@ -409,14 +445,14 @@ int db_init_wifi_clientmode() {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     if (DB_PARAM_WIFI_EN_GN) {
         // only makes sense if the AP can not do proper N or you do not need range or want Wi-Fi 6 ax support
-#ifdef CONFIG_IDF_TARGET_ESP32C6
-        ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N | WIFI_PROTOCOL_11AX | WIFI_PROTOCOL_LR));
+#if defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C5)
+        ESP_ERROR_CHECK(db_wifi_set_protocols(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N | WIFI_PROTOCOL_11AX | WIFI_PROTOCOL_LR));
 #else
         ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N |
                                                            WIFI_PROTOCOL_LR));
 #endif
     } else {
-        ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));  // range for sure
+        ESP_ERROR_CHECK(db_wifi_set_protocols(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));  // range for sure
     }
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE)); // disable power saving
@@ -472,8 +508,9 @@ void db_init_wifi_espnow_channel(uint8_t channel) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(db_wifi_lock_2g_band());
     ESP_ERROR_CHECK(esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE));
-    ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));
+    ESP_ERROR_CHECK(db_wifi_set_protocols(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_LR));
     ESP_LOGI(TAG, "Enabled ESP-NOW WiFi Mode! LR Mode is set. This device will be invisible to non-ESP32 devices!");
     ESP_ERROR_CHECK(esp_read_mac(LOCAL_MAC_ADDRESS, ESP_MAC_WIFI_STA));
 }
